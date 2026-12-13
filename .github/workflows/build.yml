@@ -166,16 +166,44 @@ jobs:
                   )
               groovy.write_text(text, encoding="utf-8")
 
-          # Align Java & Kotlin JVM target across plugins (e.g. tflite_flutter)
+          # Safely align Java 17 target across subprojects whether already evaluated or not
           root_kts = Path("android/build.gradle.kts")
           root_groovy = Path("android/build.gradle")
           if root_kts.exists():
               rt = root_kts.read_text(encoding="utf-8")
-              rt += '\nsubprojects {\n    afterEvaluate {\n        tasks.withType<JavaCompile>().configureEach {\n            sourceCompatibility = "17"\n            targetCompatibility = "17"\n        }\n    }\n}\n'
+              rt += '''
+          subprojects {
+              val configureJava17: Project.() -> Unit = {
+                  tasks.withType<JavaCompile>().configureEach {
+                      sourceCompatibility = "17"
+                      targetCompatibility = "17"
+                  }
+              }
+              if (state.executed) {
+                  configureJava17()
+              } else {
+                  afterEvaluate { configureJava17() }
+              }
+          }
+          '''
               root_kts.write_text(rt, encoding="utf-8")
           elif root_groovy.exists():
               rt = root_groovy.read_text(encoding="utf-8")
-              rt += '\nsubprojects {\n    afterEvaluate {\n        tasks.withType(JavaCompile).configureEach {\n            sourceCompatibility = "17"\n            targetCompatibility = "17"\n        }\n    }\n}\n'
+              rt += '''
+          subprojects {
+              def configureJava17 = {
+                  tasks.withType(JavaCompile).configureEach {
+                      sourceCompatibility = "17"
+                      targetCompatibility = "17"
+                  }
+              }
+              if (state.executed) {
+                  configureJava17()
+              } else {
+                  afterEvaluate(configureJava17)
+              }
+          }
+          '''
               root_groovy.write_text(rt, encoding="utf-8")
 
           gp = Path("android/gradle.properties")
@@ -203,6 +231,58 @@ jobs:
         with:
           name: neuroguard-android-apk
           path: NeuroGuard-android-release.apk
+          if-no-files-found: error
+
+  build_ios:
+    name: Build iOS (Unsigned IPA)
+    needs: analyze_and_test
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Enable iOS & generate platform runners
+        run: |
+          flutter config --enable-ios
+          flutter create . --project-name neuroguard --org ai.neuroguard
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate iOS launcher icons
+        run: dart run flutter_launcher_icons
+
+      - name: Set minimum iOS deployment target to 13.0
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          pbx = Path("ios/Runner.xcodeproj/project.pbxproj")
+          if pbx.exists():
+              txt = pbx.read_text(encoding="utf-8")
+              txt = txt.replace("IPHONEOS_DEPLOYMENT_TARGET = 12.0;", "IPHONEOS_DEPLOYMENT_TARGET = 13.0;")
+              pbx.write_text(txt, encoding="utf-8")
+          PY
+
+      - name: Build iOS release (no-codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA artifact
+        run: |
+          mkdir -p Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/
+          zip -r NeuroGuard-ios-unsigned.ipa Payload
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuroguard-ios-unsigned-ipa
+          path: NeuroGuard-ios-unsigned.ipa
           if-no-files-found: error
 
   build_windows:
@@ -312,7 +392,7 @@ jobs:
 
   publish_release:
     name: Publish GitHub Release (on v* tag)
-    needs: [build_web, build_android, build_windows, build_linux]
+    needs: [build_web, build_android, build_ios, build_windows, build_linux]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -329,5 +409,6 @@ jobs:
           files: |
             release-artifacts/neuroguard-web.zip
             release-artifacts/NeuroGuard-android-release.apk
+            release-artifacts/NeuroGuard-ios-unsigned.ipa
             release-artifacts/neuroguard-windows-x64.zip
             release-artifacts/neuroguard-linux-x64.tar.gz
