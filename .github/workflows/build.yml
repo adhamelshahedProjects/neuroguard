@@ -77,7 +77,7 @@ jobs:
           from pathlib import Path
           p = Path("web/index.html")
           html = p.read_text(encoding="utf-8")
-          html = html.replace("<title>neuroguard</title>", "<title>NeuroGuard — Clinical Brain MRI AI</title>")
+          html = html.replace("<title>neuroguard</title>", "<title>NeuroGuard - Clinical Brain MRI AI</title>")
           if 'name="theme-color"' not in html:
               html = html.replace("</head>", '  <meta name="theme-color" content="#050D1A">\n</head>')
           p.write_text(html, encoding="utf-8")
@@ -135,7 +135,7 @@ jobs:
       - name: Generate Android launcher icons
         run: dart run flutter_launcher_icons
 
-      - name: Configure Android Gradle for TFLite (minSdk 26 & noCompress)
+      - name: Configure Android Gradle for TFLite & JVM 17
         run: |
           python3 - << 'PY'
           import re
@@ -166,6 +166,25 @@ jobs:
                   )
               groovy.write_text(text, encoding="utf-8")
 
+          # Align Java & Kotlin JVM target across plugins (e.g. tflite_flutter)
+          root_kts = Path("android/build.gradle.kts")
+          root_groovy = Path("android/build.gradle")
+          if root_kts.exists():
+              rt = root_kts.read_text(encoding="utf-8")
+              rt += '\nsubprojects {\n    afterEvaluate {\n        tasks.withType<JavaCompile>().configureEach {\n            sourceCompatibility = "17"\n            targetCompatibility = "17"\n        }\n    }\n}\n'
+              root_kts.write_text(rt, encoding="utf-8")
+          elif root_groovy.exists():
+              rt = root_groovy.read_text(encoding="utf-8")
+              rt += '\nsubprojects {\n    afterEvaluate {\n        tasks.withType(JavaCompile).configureEach {\n            sourceCompatibility = "17"\n            targetCompatibility = "17"\n        }\n    }\n}\n'
+              root_groovy.write_text(rt, encoding="utf-8")
+
+          gp = Path("android/gradle.properties")
+          if gp.exists():
+              gt = gp.read_text(encoding="utf-8")
+              if "kotlin.jvm.target.validation.mode" not in gt:
+                  gt += "\nkotlin.jvm.target.validation.mode=IGNORE\n"
+                  gp.write_text(gt, encoding="utf-8")
+
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           if manifest.exists():
               mt = manifest.read_text(encoding="utf-8")
@@ -193,6 +212,16 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Ensure unzip is available on Windows
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip -y --no-progress
+          }
+          if (Test-Path "C:\ProgramData\chocolatey\bin") {
+            "C:\ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
