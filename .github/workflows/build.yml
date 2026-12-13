@@ -1,0 +1,304 @@
+name: NeuroGuard Multi-OS Build
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze_and_test:
+    name: Analyze & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Verify TFLite model & logo assets exist
+        run: |
+          test -s assets/models/neuroguard_unified.tflite
+          test -s assets/images/logo.png
+
+      - name: Run static analysis
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run unit tests
+        run: flutter test
+
+  build_web:
+    name: Build Web (WASM TFLite)
+    needs: analyze_and_test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate platform runners
+        run: flutter create . --project-name neuroguard --org ai.neuroguard
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate app & web launcher icons
+        run: dart run flutter_launcher_icons
+
+      - name: Configure web metadata
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+          p = Path("web/index.html")
+          html = p.read_text(encoding="utf-8")
+          html = html.replace("<title>neuroguard</title>", "<title>NeuroGuard — Clinical Brain MRI AI</title>")
+          if 'name="theme-color"' not in html:
+              html = html.replace("</head>", '  <meta name="theme-color" content="#050D1A">\n</head>')
+          p.write_text(html, encoding="utf-8")
+          m = Path("web/manifest.json")
+          if m.exists():
+              mt = m.read_text(encoding="utf-8")
+              mt = mt.replace('"name": "neuroguard"', '"name": "NeuroGuard AI"')
+              mt = mt.replace('"short_name": "neuroguard"', '"short_name": "NeuroGuard"')
+              mt = mt.replace('"background_color": "#0175C2"', '"background_color": "#050D1A"')
+              mt = mt.replace('"theme_color": "#0175C2"', '"theme_color": "#0891B2"')
+              m.write_text(mt, encoding="utf-8")
+          PY
+
+      - name: Build Flutter Web release
+        run: flutter build web --release
+
+      - name: Package Web artifact
+        run: |
+          cd build/web
+          zip -r ../../neuroguard-web.zip .
+
+      - name: Upload Web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuroguard-web
+          path: neuroguard-web.zip
+          if-no-files-found: error
+
+  build_android:
+    name: Build Android (Release APK)
+    needs: analyze_and_test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate platform runners
+        run: flutter create . --project-name neuroguard --org ai.neuroguard
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate Android launcher icons
+        run: dart run flutter_launcher_icons
+
+      - name: Configure Android Gradle for TFLite (minSdk 26 & noCompress)
+        run: |
+          python3 - << 'PY'
+          import re
+          from pathlib import Path
+
+          kts = Path("android/app/build.gradle.kts")
+          groovy = Path("android/app/build.gradle")
+
+          if kts.exists():
+              text = kts.read_text(encoding="utf-8")
+              text = re.sub(r"minSdk\s*=\s*[^\n]+", "minSdk = 26", text, count=1)
+              if "noCompress" not in text:
+                  text = text.replace(
+                      "android {",
+                      'android {\n    androidResources {\n        noCompress += listOf("tflite", "lite")\n    }\n',
+                      1,
+                  )
+              kts.write_text(text, encoding="utf-8")
+          elif groovy.exists():
+              text = groovy.read_text(encoding="utf-8")
+              text = re.sub(r"minSdkVersion\s+[^\n]+", "minSdkVersion 26", text, count=1)
+              text = re.sub(r"minSdk\s*=\s*[^\n]+", "minSdk = 26", text, count=1)
+              if "noCompress" not in text:
+                  text = text.replace(
+                      "android {",
+                      "android {\n    aaptOptions {\n        noCompress 'tflite', 'lite'\n    }\n",
+                      1,
+                  )
+              groovy.write_text(text, encoding="utf-8")
+
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              mt = manifest.read_text(encoding="utf-8")
+              mt = re.sub(r'android:label="[^"]+"', 'android:label="NeuroGuard"', mt, count=1)
+              manifest.write_text(mt, encoding="utf-8")
+          PY
+
+      - name: Build Android release APK
+        run: flutter build apk --release
+
+      - name: Copy & name APK artifact
+        run: cp build/app/outputs/flutter-apk/app-release.apk NeuroGuard-android-release.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuroguard-android-apk
+          path: NeuroGuard-android-release.apk
+          if-no-files-found: error
+
+  build_windows:
+    name: Build Windows (x64)
+    needs: analyze_and_test
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Enable Windows desktop & generate platform runners
+        shell: pwsh
+        run: |
+          flutter config --enable-windows-desktop
+          flutter create . --project-name neuroguard --org ai.neuroguard
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate Windows launcher icon
+        run: dart run flutter_launcher_icons
+
+      - name: Bundle optional TFLite Windows DLL if provided in blobs/
+        shell: pwsh
+        run: |
+          if (Test-Path "blobs/libtensorflowlite_c-win.dll") {
+            Add-Content -Path "windows/CMakeLists.txt" -Value "`ninstall(FILES `${CMAKE_CURRENT_SOURCE_DIR}/../blobs/libtensorflowlite_c-win.dll DESTINATION `${INSTALL_BUNDLE_DATA_DIR}/../blobs/ COMPONENT Runtime)"
+          }
+
+      - name: Build Windows x64 release
+        run: flutter build windows --release
+
+      - name: Package Windows artifact
+        shell: pwsh
+        run: Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "neuroguard-windows-x64.zip" -Force
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuroguard-windows-x64
+          path: neuroguard-windows-x64.zip
+          if-no-files-found: error
+
+  build_linux:
+    name: Build Linux (x64)
+    needs: analyze_and_test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Enable Linux desktop & generate platform runners
+        run: |
+          flutter config --enable-linux-desktop
+          flutter create . --project-name neuroguard --org ai.neuroguard
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Bundle optional TFLite Linux shared library if provided in blobs/
+        run: |
+          if [ -f "blobs/libtensorflowlite_c-linux.so" ]; then
+            printf '\ninstall(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../blobs/libtensorflowlite_c-linux.so DESTINATION ${INSTALL_BUNDLE_DATA_DIR}/../blobs/ COMPONENT Runtime)\n' >> linux/CMakeLists.txt
+          fi
+
+      - name: Build Linux x64 release
+        run: flutter build linux --release
+
+      - name: Package Linux artifact
+        run: |
+          cd build/linux/x64/release/bundle
+          tar -czf ../../../../../neuroguard-linux-x64.tar.gz .
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuroguard-linux-x64
+          path: neuroguard-linux-x64.tar.gz
+          if-no-files-found: error
+
+  publish_release:
+    name: Publish GitHub Release (on v* tag)
+    needs: [build_web, build_android, build_windows, build_linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-artifacts/neuroguard-web.zip
+            release-artifacts/NeuroGuard-android-release.apk
+            release-artifacts/neuroguard-windows-x64.zip
+            release-artifacts/neuroguard-linux-x64.tar.gz

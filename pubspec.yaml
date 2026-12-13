@@ -1,0 +1,72 @@
+name: neuroguard
+description: "NeuroGuard — Cross-platform clinical decision-support AI application for brain MRI tumor classification and segmentation."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.6.0 <4.0.0"
+  flutter: ">=3.27.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+
+  # Pure TFLITE_BUILTINS inference (NO Flex delegate dependencies)
+  # Native (Android, iOS, Windows, macOS, Linux) via conditional import
+  tflite_flutter: ^0.12.1
+  # Web (client-side WASM runtime) via conditional import
+  tflite_web: ^0.4.0
+  web: ^1.1.0
+
+  # Image decoding, EXIF orientation normalization, 256x256 RGB resizing & PNG encoding
+  image: ^4.3.0
+
+  # Cross-platform MRI upload (Drag & Drop on Web/Desktop, Picker, Mobile Camera/Gallery)
+  file_picker: ^8.1.7
+  image_picker: ^1.1.2
+  desktop_drop: ^0.7.0
+
+  # Local persistence (scan history & theme mode)
+  shared_preferences: ^2.3.3
+  path_provider: ^2.1.5
+
+  # Clinical PDF summary report generation & cross-platform download/share
+  pdf: ^3.11.1
+  printing: ^5.13.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/models/neuroguard_unified.tflite
+    - assets/images/logo.png
+    - assets/images/logo_transparent.png
+    - assets/images/logo_mark.png
+    - assets/images/app_icon.png
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/images/app_icon.png"
+  adaptive_icon_background: "#050D1A"
+  adaptive_icon_foreground: "assets/images/logo_mark.png"
+  min_sdk_android: 24
+  remove_alpha_ios: true
+  web:
+    generate: true
+    image_path: "assets/images/app_icon.png"
+    background_color: "#050D1A"
+    theme_color: "#0891B2"
+  windows:
+    generate: true
+    image_path: "assets/images/app_icon.png"
+    icon_size: 256
+  macos:
+    generate: true
+    image_path: "assets/images/app_icon.png"
