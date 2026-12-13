@@ -264,14 +264,15 @@ jobs:
       - name: Generate iOS launcher icons
         run: dart run flutter_launcher_icons
 
-      - name: Set minimum iOS deployment target to 13.0
+      - name: Set minimum iOS deployment target to 15.0
         run: |
           python3 - << 'PY'
           from pathlib import Path
           pbx = Path("ios/Runner.xcodeproj/project.pbxproj")
           if pbx.exists():
               txt = pbx.read_text(encoding="utf-8")
-              txt = txt.replace("IPHONEOS_DEPLOYMENT_TARGET = 12.0;", "IPHONEOS_DEPLOYMENT_TARGET = 13.0;")
+              txt = txt.replace("IPHONEOS_DEPLOYMENT_TARGET = 12.0;", "IPHONEOS_DEPLOYMENT_TARGET = 15.0;")
+              txt = txt.replace("IPHONEOS_DEPLOYMENT_TARGET = 13.0;", "IPHONEOS_DEPLOYMENT_TARGET = 15.0;")
               pbx.write_text(txt, encoding="utf-8")
           PY
 
@@ -327,23 +328,6 @@ jobs:
       - name: Generate Windows launcher icon
         run: dart run flutter_launcher_icons
 
-      - name: Fetch prebuilt TFLite Windows C runtime into blobs/
-        shell: pwsh
-        run: |
-          git clone --depth 1 https://github.com/google-ai-edge/flutter_litert.git _litert_tmp
-          New-Item -ItemType Directory -Force -Path "blobs" | Out-Null
-          $dll = Get-ChildItem -Path "_litert_tmp" -Recurse -Filter "libtensorflowlite_c-win.dll" | Select-Object -First 1
-          if (-not $dll) { throw "libtensorflowlite_c-win.dll not found" }
-          Copy-Item $dll.FullName -Destination "blobs/libtensorflowlite_c-win.dll" -Force
-          Remove-Item -Recurse -Force "_litert_tmp"
-
-      - name: Bundle TFLite Windows DLL from blobs/
-        shell: pwsh
-        run: |
-          if (Test-Path "blobs/libtensorflowlite_c-win.dll") {
-            Add-Content -Path "windows/CMakeLists.txt" -Value "`ninstall(FILES `${CMAKE_CURRENT_SOURCE_DIR}/../blobs/libtensorflowlite_c-win.dll DESTINATION `${INSTALL_BUNDLE_DATA_DIR}/../blobs/ COMPONENT Runtime)"
-          }
-
       - name: Build Windows x64 release
         run: flutter build windows --release
 
@@ -384,21 +368,6 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
-
-      - name: Fetch prebuilt TFLite Linux C runtime into blobs/
-        run: |
-          git clone --depth 1 https://github.com/google-ai-edge/flutter_litert.git _litert_tmp
-          mkdir -p blobs
-          SO_FILE=$(find _litert_tmp -name "libtensorflowlite_c-linux.so" | head -n 1)
-          test -n "$SO_FILE"
-          cp "$SO_FILE" blobs/libtensorflowlite_c-linux.so
-          rm -rf _litert_tmp
-
-      - name: Bundle TFLite Linux shared library from blobs/
-        run: |
-          if [ -f "blobs/libtensorflowlite_c-linux.so" ]; then
-            printf '\ninstall(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../blobs/libtensorflowlite_c-linux.so DESTINATION ${INSTALL_BUNDLE_DATA_DIR}/../blobs/ COMPONENT Runtime)\n' >> linux/CMakeLists.txt
-          fi
 
       - name: Build Linux x64 release
         run: flutter build linux --release

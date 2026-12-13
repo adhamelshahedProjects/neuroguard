@@ -2,7 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:tflite_flutter/tflite_flutter.dart';
+import 'package:flutter_litert/flutter_litert.dart';
 
 import '../../core/constants/neuroguard_constants.dart';
 import 'neuroguard_inference_service.dart';
@@ -10,7 +10,7 @@ import 'neuroguard_inference_service.dart';
 NeuroGuardInferenceService createInferenceService() =>
     NativeNeuroGuardInferenceService();
 
-/// Native Mobile & Desktop implementation backed by `tflite_flutter`
+/// Native Mobile & Desktop implementation backed by `flutter_litert`
 /// using pure `TFLITE_BUILTINS` (no Flex delegate dependency).
 class NativeNeuroGuardInferenceService implements NeuroGuardInferenceService {
   Interpreter? _interpreter;
@@ -30,24 +30,10 @@ class NativeNeuroGuardInferenceService implements NeuroGuardInferenceService {
     final int threads = math.max(2, math.min(4, Platform.numberOfProcessors));
     final attempts = <_DelegateCandidate>[];
 
-    if (Platform.isAndroid) {
+    if (Platform.isIOS || Platform.isMacOS) {
       attempts.add(
         _DelegateCandidate(
-          label: 'Android GPU (v2)',
-          build: () {
-            final delegate = GpuDelegateV2();
-            final options = InterpreterOptions()
-              ..threads = threads
-              ..addDelegate(delegate);
-            return _ConfiguredOptions(options: options, delegate: delegate);
-          },
-        ),
-      );
-      attempts.add(_xnnpackCandidate('XNNPACK ($threads threads)', threads));
-    } else if (Platform.isIOS) {
-      attempts.add(
-        _DelegateCandidate(
-          label: 'iOS Metal GPU',
+          label: 'Apple Metal GPU',
           build: () {
             final options = InterpreterOptions()
               ..threads = threads
@@ -91,18 +77,6 @@ class NativeNeuroGuardInferenceService implements NeuroGuardInferenceService {
         _activeDelegate = createdDelegate;
         _backendLabel = candidate.label;
         return;
-      } on ArgumentError catch (e) {
-        createdDelegate?.delete();
-        // Missing native libtensorflowlite_c binary on desktop is fatal across all delegates.
-        if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-          throw StateError(
-            'Unable to load the native TensorFlow Lite C library for '
-            '${Platform.operatingSystem}. Place the compiled shared library '
-            'inside the project blobs/ folder (see README.md "Desktop Native '
-            'Runtime"). Original error: $e',
-          );
-        }
-        lastError = e;
       } catch (e) {
         createdDelegate?.delete();
         lastError = e;
@@ -110,7 +84,7 @@ class NativeNeuroGuardInferenceService implements NeuroGuardInferenceService {
     }
 
     throw StateError(
-      'Failed to initialize NeuroGuard TFLite interpreter after trying all '
+      'Failed to initialize NeuroGuard LiteRT interpreter after trying all '
       'execution delegates. Last error: $lastError',
     );
   }
