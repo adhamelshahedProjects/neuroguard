@@ -135,7 +135,7 @@ jobs:
       - name: Generate Android launcher icons
         run: dart run flutter_launcher_icons
 
-      - name: Configure Android Gradle for TFLite & JVM 17
+      - name: Configure Android Gradle for TFLite, SDK 36 & JVM 17
         run: |
           python3 - << 'PY'
           import re
@@ -146,6 +146,7 @@ jobs:
 
           if kts.exists():
               text = kts.read_text(encoding="utf-8")
+              text = re.sub(r"compileSdk\s*=\s*[^\n]+", "compileSdk = 36", text, count=1)
               text = re.sub(r"minSdk\s*=\s*[^\n]+", "minSdk = 26", text, count=1)
               if "noCompress" not in text:
                   text = text.replace(
@@ -156,6 +157,8 @@ jobs:
               kts.write_text(text, encoding="utf-8")
           elif groovy.exists():
               text = groovy.read_text(encoding="utf-8")
+              text = re.sub(r"compileSdkVersion\s+[^\n]+", "compileSdkVersion 36", text, count=1)
+              text = re.sub(r"compileSdk\s*=\s*[^\n]+", "compileSdk = 36", text, count=1)
               text = re.sub(r"minSdkVersion\s+[^\n]+", "minSdkVersion 26", text, count=1)
               text = re.sub(r"minSdk\s*=\s*[^\n]+", "minSdk = 26", text, count=1)
               if "noCompress" not in text:
@@ -166,23 +169,24 @@ jobs:
                   )
               groovy.write_text(text, encoding="utf-8")
 
-          # Safely align Java 17 target across subprojects whether already evaluated or not
+          # Force compileSdk 36 & Java 17 across all plugins (fixes file_picker AAR metadata)
           root_kts = Path("android/build.gradle.kts")
           root_groovy = Path("android/build.gradle")
           if root_kts.exists():
               rt = root_kts.read_text(encoding="utf-8")
               rt += '''
           subprojects {
-              val configureJava17: Project.() -> Unit = {
+              val alignSubproject: Project.() -> Unit = {
                   tasks.withType<JavaCompile>().configureEach {
                       sourceCompatibility = "17"
                       targetCompatibility = "17"
                   }
+                  extensions.findByType(com.android.build.gradle.BaseExtension::class.java)?.compileSdkVersion(36)
               }
               if (state.executed) {
-                  configureJava17()
+                  alignSubproject()
               } else {
-                  afterEvaluate { configureJava17() }
+                  afterEvaluate { alignSubproject() }
               }
           }
           '''
@@ -191,16 +195,19 @@ jobs:
               rt = root_groovy.read_text(encoding="utf-8")
               rt += '''
           subprojects {
-              def configureJava17 = {
+              def alignSubproject = {
                   tasks.withType(JavaCompile).configureEach {
                       sourceCompatibility = "17"
                       targetCompatibility = "17"
                   }
+                  if (project.hasProperty("android")) {
+                      project.android.compileSdkVersion 36
+                  }
               }
               if (state.executed) {
-                  configureJava17()
+                  alignSubproject()
               } else {
-                  afterEvaluate(configureJava17)
+                  afterEvaluate(alignSubproject)
               }
           }
           '''
