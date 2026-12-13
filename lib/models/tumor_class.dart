@@ -9,7 +9,6 @@ import '../core/theme/clinical_theme.dart';
 /// - Index 3: `No Tumor`
 enum TumorClass {
   glioma(
-    index: 0,
     label: 'Glioma',
     shortSummary: 'Intra-axial glial tissue abnormality pattern detected.',
     overlayR: 244,
@@ -20,7 +19,6 @@ enum TumorClass {
     contourB: 168,
   ),
   meningioma(
-    index: 1,
     label: 'Meningioma',
     shortSummary: 'Extra-axial meningeal region abnormality pattern detected.',
     overlayR: 245,
@@ -31,7 +29,6 @@ enum TumorClass {
     contourB: 71,
   ),
   pituitary(
-    index: 2,
     label: 'Pituitary',
     shortSummary: 'Sellar / pituitary region abnormality pattern detected.',
     overlayR: 249,
@@ -42,7 +39,6 @@ enum TumorClass {
     contourB: 144,
   ),
   noTumor(
-    index: 3,
     label: 'No Tumor',
     shortSummary: 'No focal tumor region detected on this MRI slice.',
     overlayR: 16,
@@ -54,7 +50,6 @@ enum TumorClass {
   );
 
   const TumorClass({
-    required this.index,
     required this.label,
     required this.shortSummary,
     required this.overlayR,
@@ -65,7 +60,6 @@ enum TumorClass {
     required this.contourB,
   });
 
-  final int index;
   final String label;
   final String shortSummary;
   final int overlayR;
