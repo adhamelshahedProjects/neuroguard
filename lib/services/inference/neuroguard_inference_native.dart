@@ -35,10 +35,11 @@ class NativeNeuroGuardInferenceService implements NeuroGuardInferenceService {
         _DelegateCandidate(
           label: 'Apple Metal GPU',
           build: () {
+            final delegate = GpuDelegate();
             final options = InterpreterOptions()
               ..threads = threads
-              ..useMetalDelegateForIOS = true;
-            return _ConfiguredOptions(options: options);
+              ..addDelegate(delegate);
+            return _ConfiguredOptions(options: options, delegate: delegate);
           },
         ),
       );
