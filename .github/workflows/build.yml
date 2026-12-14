@@ -99,36 +99,35 @@ jobs:
         run: |
           pip install --quiet tflite flatbuffers
           python3 - << 'PY'
-          import flatbuffers
+          import struct
           import tflite
 
           path = "assets/models/neuroguard_unified.tflite"
           with open(path, "rb") as f:
               buf = bytearray(f.read())
 
-          model = tflite.ModelT.InitFromPackedBuf(buf, 0)
-          for subgraph in model.subgraphs:
-              for tensor in subgraph.tensors:
-                  if tensor.shape is not None and len(tensor.shape) > 0 and tensor.shape[0] == -1:
-                      tensor.shape[0] = 1
-                  sig = getattr(tensor, "shapeSignature", None)
-                  if sig is not None and len(sig) > 0 and sig[0] == -1:
-                      sig[0] = 1
+          model = tflite.Model.GetRootAsModel(buf, 0)
+          patched = 0
+          for s_idx in range(model.SubgraphsLength()):
+              sg = model.Subgraphs(s_idx)
+              for t_idx in range(sg.TensorsLength()):
+                  t = sg.Tensors(t_idx)
+                  if t.ShapeLength() > 0 and t.Shape(0) == -1:
+                      o = t._tab.Offset(4)
+                      a = t._tab.Vector(o)
+                      struct.pack_into("<i", buf, a, 1)
+                      assert t.Shape(0) == 1
+                      patched += 1
+                  if t.ShapeSignatureLength() > 0 and t.ShapeSignature(0) == -1:
+                      o = t._tab.Offset(18)
+                      a = t._tab.Vector(o)
+                      struct.pack_into("<i", buf, a, 1)
+                      assert t.ShapeSignature(0) == 1
+                      patched += 1
 
-          builder = flatbuffers.Builder(len(buf) + 1024)
-          model_offset = model.Pack(builder)
-          builder.Finish(model_offset, file_identifier=b"TFL3")
+          print(f"Patched {patched} dynamic batch dimensions (-1 -> 1)")
           with open(path, "wb") as f:
-              f.write(builder.Output())
-
-          check = tflite.Model.GetRootAsModel(builder.Output(), 0)
-          sg = check.Subgraphs(0)
-          for idx in range(sg.InputsLength()):
-              t = sg.Tensors(sg.Inputs(idx))
-              print("Input:", t.Name(), t.ShapeAsNumpy(), t.ShapeSignatureAsNumpy())
-          for idx in range(sg.OutputsLength()):
-              t = sg.Tensors(sg.Outputs(idx))
-              print("Output:", t.Name(), t.ShapeAsNumpy(), t.ShapeSignatureAsNumpy())
+              f.write(buf)
           PY
 
       - name: Build Flutter Web release
