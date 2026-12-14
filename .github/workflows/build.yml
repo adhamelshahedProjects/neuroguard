@@ -133,18 +133,6 @@ jobs:
       - name: Build Flutter Web release
         run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
 
-      - name: Enable Cross-Origin Isolation for WASM TFLite
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/gzuidhof/coi-serviceworker/master/coi-serviceworker.js -o build/web/coi-serviceworker.js
-          python3 - << 'PY'
-          from pathlib import Path
-          p = Path("build/web/index.html")
-          html = p.read_text(encoding="utf-8")
-          if "coi-serviceworker.js" not in html:
-              html = html.replace("<head>", '<head>\n  <script src="coi-serviceworker.js"></script>', 1)
-          p.write_text(html, encoding="utf-8")
-          PY
-
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
