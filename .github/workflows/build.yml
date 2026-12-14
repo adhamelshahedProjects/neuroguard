@@ -49,9 +49,16 @@ jobs:
         run: flutter test
 
   build_web:
-    name: Build Web (WASM TFLite)
+    name: Build & Deploy Web (GitHub Pages)
     needs: analyze_and_test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -92,19 +99,19 @@ jobs:
           PY
 
       - name: Build Flutter Web release
-        run: flutter build web --release
+        run: flutter build web --release --base-href "/${{ github.event.repository.name }}/"
 
-      - name: Package Web artifact
-        run: |
-          cd build/web
-          zip -r ../../neuroguard-web.zip .
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
 
-      - name: Upload Web artifact
-        uses: actions/upload-artifact@v4
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          name: neuroguard-web
-          path: neuroguard-web.zip
-          if-no-files-found: error
+          path: build/web
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
 
   build_android:
     name: Build Android (Release APK)
